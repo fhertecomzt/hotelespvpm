@@ -10,7 +10,7 @@ const COLORES_ESTATUS = {
   Limpia: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
   "En Proceso": "bg-amber-500/20 text-amber-400 border-amber-500/30",
   "Salida Confirmada": "bg-blue-500/20 text-blue-400 border-blue-500/30",
-  Ocupada: "bg-slate-500/30 text-slate-300 border-slate-500/40",
+  Ocupada: "bg-slate-500/30 text-slate-500 border-slate-500/40",
   "Solicitud Aseo": "bg-purple-500/20 text-purple-400 border-purple-500/30",
   DND: "bg-red-500/20 text-red-400 border-red-500/30",
 };
@@ -22,6 +22,60 @@ export default function CamaristaView({ usuarioActual }) {
   const [modalDano, setModalDano] = useState(null);
   const [habitacionAEscanear, setHabitacionAEscanear] = useState(null);
   const token = localStorage.getItem("swaos_token");
+
+  // ESTADOS PARA SOLICITUDES EXTRAS DE BLANCOS
+  const [catalogoBlancos, setCatalogoBlancos] = useState([]);
+  const [extrasSeleccionados, setExtrasSeleccionados] = useState([]);
+  const [
+    habitacionSeleccionadaParaBlancos,
+    setHabitacionSeleccionadaParaBlancos,
+  ] = useState(null);
+
+  // Cargar catálogo de blancos disponible para solicitudes extras en la app móvil
+  useEffect(() => {
+    fetch(
+      `${API_URL}/api_recetas_blancos.php?accion=leer_receta&tipo_habitacion_id=0`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    )
+      .then((res) => res.json())
+      .then((res) => {
+        if (res.success) {
+          setCatalogoBlancos(res.receta || []);
+        }
+      })
+      .catch((err) =>
+        console.error("Error cargando catálogo de blancos:", err),
+      );
+  }, [token]);
+
+  // Agregar renglón de blanco extra
+  const handleAgregarLineaExtra = () => {
+    if (catalogoBlancos.length === 0) return;
+    const primerId = parseInt(
+      catalogoBlancos[0].blanco_id ?? catalogoBlancos[0].id ?? 0,
+      10,
+    );
+    setExtrasSeleccionados((prev) => [
+      ...prev,
+      { blanco_id: primerId, cantidad: 1 },
+    ]);
+  };
+
+  // Modificar línea extra seleccionada
+  const handleCambioLineaExtra = (index, campo, valor) => {
+    setExtrasSeleccionados((prev) => {
+      const nuevo = [...prev];
+      nuevo[index][campo] = parseInt(valor) || 0;
+      return nuevo;
+    });
+  };
+
+  // Eliminar renglón extra
+  const handleEliminarLineaExtra = (index) => {
+    setExtrasSeleccionados((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const handleValidarPresencia = (textoDetectado) => {
     if (textoDetectado) {
@@ -84,7 +138,14 @@ export default function CamaristaView({ usuarioActual }) {
     }
   }, [usuarioActual]);
 
-  const handleCambioEstatus = (habitacionId, nuevoEstatus) => {
+  const handleCambioEstatus = (habitacionId, nuevoEstatus, extras = []) => {
+    const extrasLimpios = (extras || [])
+      .map((item) => ({
+        blanco_id: parseInt(item.blanco_id ?? item.id ?? 0, 10),
+        cantidad: parseInt(item.cantidad ?? 0, 10),
+      }))
+      .filter((item) => item.blanco_id > 0 && item.cantidad > 0);
+
     if (!navigator.onLine) {
       alertaToast(
         "error",
@@ -110,6 +171,8 @@ export default function CamaristaView({ usuarioActual }) {
         habitacionId: habitacionId,
         nuevoEstatus: nuevoEstatus,
         usuario_id: usuarioActual.id,
+        tipoLimpieza: "Salida Confirmada", // o el estatus real de la habitación si lo necesitas
+        solicitudesExtras: extrasLimpios,
       }),
     })
       .then((res) => res.json())
@@ -118,6 +181,14 @@ export default function CamaristaView({ usuarioActual }) {
           console.error("El backend no pudo actualizar:", respuesta.message);
           cargarTareas(usuarioActual.id, true);
           alertaToast("error", "❌ Error al cambiar estatus");
+        } else {
+          alertaToast(
+            "success",
+            "✨ ¡Limpieza registrada y blancos procesados!",
+          );
+          setHabitacionSeleccionadaParaBlancos(null);
+          setExtrasSeleccionados([]);
+          cargarTareas(usuarioActual.id, true);
         }
       })
       .catch((err) => {
@@ -171,8 +242,6 @@ export default function CamaristaView({ usuarioActual }) {
 
   return (
     <div className="bg-slate-50 dark:bg-[#131620] min-h-screen font-sans pb-16 relative">
-      {/* NOTA: El encabezado superior se eliminó porque ahora lo controla App.jsx */}
-
       <div className="max-w-md mx-auto p-4 mt-2">
         {cargando && (
           <div className="text-center py-12 text-slate-400 font-bold animate-pulse">
@@ -261,17 +330,31 @@ export default function CamaristaView({ usuarioActual }) {
                       )}
 
                       {enProceso && (
-                        <button
-                          onClick={() => handleCambioEstatus(hab.id, "Limpia")}
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-lg flex items-center justify-center gap-1.5 p-2 animate-pulse transition-transform active:scale-95"
-                        >
-                          <span className="text-xl">✨</span>
-                          <span className="text-[10px] leading-[1.1] text-left uppercase font-black tracking-wide">
-                            Finalizar
-                            <br />
-                            Limpieza
-                          </span>
-                        </button>
+                        <div className="flex flex-col gap-2 w-full">
+                          <button
+                            onClick={() => {
+                              setExtrasSeleccionados([]);
+                              setHabitacionSeleccionadaParaBlancos(hab);
+                            }}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md flex items-center justify-center gap-1.5 p-2.5 transition-transform active:scale-95 text-xs font-black uppercase tracking-wider"
+                          >
+                            <span>🧺</span> Solicitar / Agregar Blancos Extras
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              handleCambioEstatus(hab.id, "Limpia", [])
+                            }
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-lg flex items-center justify-center gap-1.5 p-2 animate-pulse transition-transform active:scale-95"
+                          >
+                            <span className="text-xl">✨</span>
+                            <span className="text-[10px] leading-[1.1] text-left uppercase font-black tracking-wide">
+                              Finalizar Limpieza
+                              <br />
+                              (Sin extras)
+                            </span>
+                          </button>
+                        </div>
                       )}
 
                       {esLimpia && (
@@ -354,6 +437,103 @@ export default function CamaristaView({ usuarioActual }) {
           >
             ✖ Cancelar
           </button>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL: SOLICITUD EXTRA DE BLANCOS EN ASEO / ESTANCIA */}
+      {/* ========================================================= */}
+      {habitacionSeleccionadaParaBlancos && (
+        <div
+          onClick={() => setHabitacionSeleccionadaParaBlancos(null)}
+          className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        >
+          <div
+            className="bg-white dark:bg-[#1c2130] rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-700"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-black text-slate-800 dark:text-white border-b border-slate-100 dark:border-slate-700 pb-3 mb-3 flex items-center gap-2">
+              <span>🧺</span> Blancos Extras (Hab.{" "}
+              {habitacionSeleccionadaParaBlancos.numero})
+            </h3>
+            <p className="text-xs text-slate-400 mb-4 font-medium">
+              Si el huésped solicitó toallas, sábanas o artículos adicionales
+              durante la estancia, agrégalos aquí para descontarlos del almacén
+              de la zona.
+            </p>
+
+            <div className="space-y-3 max-h-[260px] overflow-y-auto pr-1 mb-4">
+              {extrasSeleccionados.map((extra, index) => (
+                <div
+                  key={index}
+                  className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800"
+                >
+                  <select
+                    value={extra.blanco_id}
+                    onChange={(e) =>
+                      handleCambioLineaExtra(index, "blanco_id", e.target.value)
+                    }
+                    className="flex-1 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-xs font-bold focus:outline-none"
+                  >
+                    {catalogoBlancos.map((b) => (
+                      <option key={b.blanco_id} value={b.blanco_id}>
+                        {b.nombre}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="number"
+                    min="1"
+                    value={extra.cantidad}
+                    onChange={(e) =>
+                      handleCambioLineaExtra(index, "cantidad", e.target.value)
+                    }
+                    className="w-16 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-center text-xs font-black focus:outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => handleEliminarLineaExtra(index)}
+                    className="bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 p-2 rounded-lg border border-red-200 dark:border-red-900/50 text-xs font-bold"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+
+              <button
+                type="button"
+                onClick={handleAgregarLineaExtra}
+                className="w-full border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 text-slate-500 dark:text-slate-400 hover:text-indigo-500 font-bold py-2.5 rounded-xl text-xs transition-colors"
+              >
+                + Agregar artículo extra
+              </button>
+            </div>
+
+            <div className="flex gap-2 pt-3 border-t border-slate-100 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setHabitacionSeleccionadaParaBlancos(null)}
+                className="flex-1 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-600 dark:text-slate-200 font-bold py-3 rounded-xl text-xs"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleCambioEstatus(
+                    habitacionSeleccionadaParaBlancos.id,
+                    "Limpia",
+                    extrasSeleccionados,
+                  )
+                }
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md text-xs"
+              >
+                ✨ Terminar y Descontar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

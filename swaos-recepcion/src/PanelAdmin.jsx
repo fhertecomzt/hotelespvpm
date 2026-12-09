@@ -4,6 +4,8 @@ import Swal from "sweetalert2";
 import { alertaToast } from "./utils";
 import TablaAsistencias from "./TablaAsistencias";
 import PanelAnuncios from "./PanelAnuncios";
+import ModalRecetaBlancos from "./ModalRecetaBlancos";
+import PanelInventarioBlancos from "./PanelInventarioBlancos";
 
 const API_URL = "/sistema/swaos-api";
 
@@ -195,6 +197,17 @@ export default function PanelAdmin({ usuarioActual }) {
 
   // NUEVO ESTADO PARA PERMISOS
   const [permisosEmp, setPermisosEmp] = useState([]);
+
+  // ESTADOS PARA LA RECETA DE BLANCOS POR TIPO DE HABITACIÓN
+  const [modalReceta, setModalReceta] = useState(false);
+  const [tipoSeleccionadoParaReceta, setTipoSeleccionadoParaReceta] =
+    useState(null);
+
+  // Abrir modal y cargar receta desde la API
+  const abrirModalRecetaBlancos = (t) => {
+    setTipoSeleccionadoParaReceta(t);
+    setModalReceta(true);
+  };
 
   // DICCIONARIO DE PERMISOS DISPONIBLES
   const LISTA_PERMISOS = [
@@ -467,9 +480,6 @@ export default function PanelAdmin({ usuarioActual }) {
 
   // ==========================================
   // MOTOR DE FILTRADO LOCAL (OMNI-SEARCH)
-  // ==========================================
-  // ==========================================
-  // MOTOR DE FILTRADO LOCAL (ÚNICO Y CORREGIDO)
   // ==========================================
   const usuariosFiltradas = usuarios.filter((u) => {
     // 1. Jerarquía previa (silos departamentales)
@@ -895,6 +905,18 @@ export default function PanelAdmin({ usuarioActual }) {
             {tieneAcceso("gestionar_habitaciones") && (
               <button
                 onClick={() => {
+                  setPestaña("inventario_blancos");
+                  setPaginaActual(1);
+                }}
+                className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${pestaña === "inventario_blancos" ? "bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm" : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"}`}
+              >
+                <span>🧺</span> Almacén de Blancos
+              </button>
+            )}
+
+            {tieneAcceso("gestionar_habitaciones") && (
+              <button
+                onClick={() => {
                   setPestaña("qr");
                   setPaginaActual(1);
                 }}
@@ -911,6 +933,17 @@ export default function PanelAdmin({ usuarioActual }) {
             Sincronizando inventarios de base de datos...
           </div>
         )}
+        
+        {/* ========================================================= */}
+        {/* PESTAÑA: ALMACÉN Y CONTROL DE BLANCOS */}
+        {/* ========================================================= */}
+        {!cargando &&
+          pestaña === "inventario_blancos" &&
+          tieneAcceso("gestionar_habitaciones") && (
+            <div className="animate-fadeIn">
+              <PanelInventarioBlancos token={token} />
+            </div>
+          )}
 
         {/* ========================================================= */}
         {/* PESTAÑA 1: PERSONAL Y ROLES */}
@@ -1327,7 +1360,16 @@ export default function PanelAdmin({ usuarioActual }) {
                             ● {t.estatus || "Activo"}
                           </span>
                         </td>
+
                         <td className="p-4 text-right space-x-2">
+                          {/* 🧺 NUEVO BOTÓN DE RECETA DE BLANCOS */}
+                          <button
+                            onClick={() => abrirModalRecetaBlancos(t)}
+                            className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap"
+                            title="Configurar blancos estándar para Salidas Confirmadas"
+                          >
+                            🧺 Blancos
+                          </button>
                           <button
                             onClick={() => {
                               setTipoEditId(t.id);
@@ -2491,6 +2533,12 @@ export default function PanelAdmin({ usuarioActual }) {
           </div>
         </div>
       )}
+      <ModalRecetaBlancos
+        isOpen={modalReceta}
+        onClose={() => setModalReceta(false)}
+        tipoHabitacion={tipoSeleccionadoParaReceta}
+        token={token}
+      />
     </div>
   );
 }
