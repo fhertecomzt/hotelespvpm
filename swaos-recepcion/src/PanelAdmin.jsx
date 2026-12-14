@@ -6,6 +6,7 @@ import TablaAsistencias from "./TablaAsistencias";
 import PanelAnuncios from "./PanelAnuncios";
 import ModalRecetaBlancos from "./ModalRecetaBlancos";
 import PanelInventarioBlancos from "./PanelInventarioBlancos";
+import { extraerDescriptorDesdeArchivo } from "./descriptorFacial"; 
 
 const API_URL = "/sistema/swaos-api";
 
@@ -397,7 +398,7 @@ export default function PanelAdmin({ usuarioActual }) {
     setDiasDescanso(diasParsed);
   };
 
-  const handleGuardarUsuario = (e) => {
+  const handleGuardarUsuario = async (e) => {
     e.preventDefault();
 
     // --- VALIDACIONES ESTRICTAS DE RH ---
@@ -432,6 +433,19 @@ export default function PanelAdmin({ usuarioActual }) {
     setGuardando(true);
 
     // USAMOS FORMDATA PARA PODER ENVIAR EL ARCHIVO DE IMAGEN DE IA
+    let descriptorJson = null;
+    if (fotoRostro) {
+      descriptorJson = await extraerDescriptorDesdeArchivo(fotoRostro);
+      if (!descriptorJson) {
+        setGuardando(false);
+        alertaToast(
+          "error",
+          "No se detectó un rostro claro en la foto. Usa una foto de frente y bien iluminada.",
+        );
+        return;
+      }
+    }
+
     const formData = new FormData();
     formData.append("id", edicionId);
     formData.append("nombre", nombre);
@@ -451,6 +465,10 @@ export default function PanelAdmin({ usuarioActual }) {
     formData.append("dias_descanso", JSON.stringify(diasDescanso));
     formData.append("fecha_nacimiento", fechaNacimiento);
     formData.append("fecha_ingreso", fechaIngreso);
+
+    if (descriptorJson) {
+      formData.append("descriptor_facial", descriptorJson);
+    }
 
     if (fotoRostro) {
       formData.append("foto_rostro", fotoRostro);

@@ -40,41 +40,59 @@ export default function RelojChecador({ onVolver }) {
         );
         const data = await res.json();
 
-        if (data.success && data.rostros && data.rostros.length > 0) {
-          const labeledDescriptors = [];
+if (data.success && data.rostros && data.rostros.length > 0) {
+  const labeledDescriptors = [];
 
-          // Procesar cada foto y extraer sus vectores
-          for (const usuario of data.rostros) {
-            try {
-              const img = await faceapi.fetchImage(
-                `${API_URL}/${usuario.foto_perfil_url}`,
-              );
-              const detection = await faceapi
-                .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions())
-                .withFaceLandmarks()
-                .withFaceDescriptor();
+  for (const usuario of data.rostros) {
+    try {
+      let descriptorFloat32 = null;
 
-              if (detection) {
-                labeledDescriptors.push(
-                  new faceapi.LabeledFaceDescriptors(usuario.id.toString(), [
-                    detection.descriptor,
-                  ]),
-                );
-              }
-            } catch (error) {
-              console.warn(
-                `No se pudo procesar la foto del usuario ID ${usuario.id}`,
-              );
-            }
-          }
+      // 1. Camino rápido: usar el descriptor ya guardado en BD
+      if (usuario.descriptor_facial) {
+        const parsed =
+          typeof usuario.descriptor_facial === "string"
+            ? JSON.parse(usuario.descriptor_facial)
+            : usuario.descriptor_facial;
 
-          if (labeledDescriptors.length > 0) {
-            faceMatcherRef.current = new faceapi.FaceMatcher(
-              labeledDescriptors,
-              0.5,
-            );
-          }
+        if (Array.isArray(parsed) && parsed.length === 128) {
+          descriptorFloat32 = new Float32Array(parsed);
         }
+      }
+
+      // 2. Respaldo: si aún no tiene descriptor guardado, calcularlo desde la foto
+      if (!descriptorFloat32 && usuario.foto_perfil_url) {
+        const img = await faceapi.fetchImage(
+          `${API_URL}/${usuario.foto_perfil_url}`,
+        );
+        const detection = await faceapi
+          .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions())
+          .withFaceLandmarks()
+          .withFaceDescriptor();
+
+        if (detection?.descriptor) {
+          descriptorFloat32 = detection.descriptor;
+        }
+      }
+
+      if (descriptorFloat32) {
+        labeledDescriptors.push(
+          new faceapi.LabeledFaceDescriptors(usuario.id.toString(), [
+            descriptorFloat32,
+          ]),
+        );
+      }
+    } catch (error) {
+      console.warn(
+        `No se pudo cargar el rostro del usuario ID ${usuario.id}`,
+        error,
+      );
+    }
+  }
+
+  if (labeledDescriptors.length > 0) {
+    faceMatcherRef.current = new faceapi.FaceMatcher(labeledDescriptors, 0.5);
+  }
+}
 
         setListoParaEscanear(true);
         setEstadoChecador("Cámara lista. Esperando rostro...");

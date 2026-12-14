@@ -29,6 +29,10 @@ try {
     $pdo->exec("ALTER TABLE usuarios ADD COLUMN foto_perfil_url VARCHAR(255) DEFAULT NULL");
   } catch (Exception $e) {
   }
+  try {
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN descriptor_facial LONGTEXT DEFAULT NULL");
+  } catch (Exception $e) {
+  }
 
   $cols = $pdo->query("SHOW COLUMNS FROM usuarios")->fetchAll(PDO::FETCH_COLUMN);
   $col_pass = null;
@@ -44,9 +48,10 @@ try {
   }
 
   // SOPORTE HÍBRIDO: Detectar si viene como JSON o como FormData (Archivos)
-  $is_json = strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false;
+  $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+  $is_json = strpos($contentType, 'application/json') !== false;
   if ($is_json) {
-    $data = json_decode(file_get_contents('php://input'), true);
+    $data = json_decode(file_get_contents('php://input'), true) ?? [];
   } else {
     $data = $_POST;
     if (isset($data['permisos']) && is_string($data['permisos'])) {
@@ -80,19 +85,26 @@ try {
   // PROCESAMIENTO DE LA FOTO MAESTRO (RECONOCIMIENTO FACIAL)
   // =========================================================================
   $foto_perfil_url = null;
+  $descriptor_facial = null;
+  $subio_foto_nueva = false;
 
-  // Si estamos editando, conservamos la foto anterior por defecto
+  // Si estamos editando, conservamos foto y descriptor previos por defecto
   if ($id > 0) {
-    $stmtFoto = $pdo->prepare("SELECT foto_perfil_url FROM usuarios WHERE id = ?");
+    $stmtFoto = $pdo->prepare("SELECT foto_perfil_url, descriptor_facial FROM usuarios WHERE id = ?");
     $stmtFoto->execute([$id]);
-    $foto_perfil_url = $stmtFoto->fetchColumn();
+    $previo = $stmtFoto->fetch(PDO::FETCH_ASSOC);
+    if ($previo) {
+      $foto_perfil_url = $previo['foto_perfil_url'] ?? null;
+      $descriptor_facial = $previo['descriptor_facial'] ?? null;
+    }
   }
 
   // Si se subió un archivo nuevo
   if (isset($_FILES['foto_rostro']) && $_FILES['foto_rostro']['error'] === UPLOAD_ERR_OK) {
+    $subio_foto_nueva = true;
 
     // CAPTURAR EL ID Y BORRAR LA FOTO VIEJA
-    $usuario_id = $_POST['id'] ?? null;
+    $usuario_id = $_POST['id'] ?? ($id > 0 ? $id : null);
     if ($usuario_id) {
       $stmtVieja = $pdo->prepare("SELECT foto_perfil_url FROM usuarios WHERE id = ?");
       $stmtVieja->execute([$usuario_id]);
@@ -112,6 +124,16 @@ try {
     if (move_uploaded_file($_FILES['foto_rostro']['tmp_name'], $upload_dir . $filename)) {
       $foto_perfil_url = 'evidencias/rostros/' . $filename;
     }
+  }
+
+  // Si viene descriptor_facial desde el frontend, normalizarlo a string JSON
+  if (!empty($data['descriptor_facial'])) {
+    $descriptor_facial = is_string($data['descriptor_facial'])
+      ? $data['descriptor_facial']
+      : json_encode($data['descriptor_facial']);
+  } elseif ($subio_foto_nueva) {
+    // Si subió foto nueva pero no llegó descriptor, lo limpiamos para no dejar uno viejo
+    $descriptor_facial = null;
   }
 
   // 🛡️ CANDADOS DE SEGURIDAD
@@ -144,17 +166,17 @@ try {
   if ($id > 0) {
     if (!empty($password)) {
       $hash = password_hash($password, PASSWORD_DEFAULT);
-      $stmt = $pdo->prepare("UPDATE usuarios SET nombre=?, primer_apellido=?, segundo_apellido=?, email=?, $col_pass=?, rol=?, hotel_base_id=?, hora_entrada=?, hora_salida=?, estatus=?, permisos=?, minutos_tolerancia=?, foto_perfil_url=?, dias_descanso=?, exento_asistencia=?, fecha_nacimiento=?, fecha_ingreso=? WHERE id=?");
-      $stmt->execute([$nombre, $primer_apellido, $segundo_apellido, $email, $hash, $rol, $hotel_base_id, $hora_entrada, $hora_salida, $estatus, $permisos_json, $minutos_tolerancia, $foto_perfil_url, $dias_descanso, $exento_asistencia, $fecha_nacimiento, $fecha_ingreso, $id]);
+      $stmt = $pdo->prepare("UPDATE usuarios SET nombre=?, primer_apellido=?, segundo_apellido=?, email=?, $col_pass=?, rol=?, hotel_base_id=?, hora_entrada=?, hora_salida=?, estatus=?, permisos=?, minutos_tolerancia=?, foto_perfil_url=?, descriptor_facial=?, dias_descanso=?, exento_asistencia=?, fecha_nacimiento=?, fecha_ingreso=? WHERE id=?");
+      $stmt->execute([$nombre, $primer_apellido, $segundo_apellido, $email, $hash, $rol, $hotel_base_id, $hora_entrada, $hora_salida, $estatus, $permisos_json, $minutos_tolerancia, $foto_perfil_url, $descriptor_facial, $dias_descanso, $exento_asistencia, $fecha_nacimiento, $fecha_ingreso, $id]);
     } else {
-      $stmt = $pdo->prepare("UPDATE usuarios SET nombre=?, primer_apellido=?, segundo_apellido=?, email=?, rol=?, hotel_base_id=?, hora_entrada=?, hora_salida=?, estatus=?, permisos=?, minutos_tolerancia=?, foto_perfil_url=?, dias_descanso=?, exento_asistencia=?, fecha_nacimiento=?, fecha_ingreso=? WHERE id=?");
-      $stmt->execute([$nombre, $primer_apellido, $segundo_apellido, $email, $rol, $hotel_base_id, $hora_entrada, $hora_salida, $estatus, $permisos_json, $minutos_tolerancia, $foto_perfil_url, $dias_descanso, $exento_asistencia, $fecha_nacimiento, $fecha_ingreso, $id]);
+      $stmt = $pdo->prepare("UPDATE usuarios SET nombre=?, primer_apellido=?, segundo_apellido=?, email=?, rol=?, hotel_base_id=?, hora_entrada=?, hora_salida=?, estatus=?, permisos=?, minutos_tolerancia=?, foto_perfil_url=?, descriptor_facial=?, dias_descanso=?, exento_asistencia=?, fecha_nacimiento=?, fecha_ingreso=? WHERE id=?");
+      $stmt->execute([$nombre, $primer_apellido, $segundo_apellido, $email, $rol, $hotel_base_id, $hora_entrada, $hora_salida, $estatus, $permisos_json, $minutos_tolerancia, $foto_perfil_url, $descriptor_facial, $dias_descanso, $exento_asistencia, $fecha_nacimiento, $fecha_ingreso, $id]);
     }
     echo json_encode(['success' => true, 'message' => 'Empleado actualizado con éxito.']);
   } else {
     $hash = password_hash(empty($password) ? '123456' : $password, PASSWORD_DEFAULT);
-    $stmt = $pdo->prepare("INSERT INTO usuarios (nombre, primer_apellido, segundo_apellido, email, $col_pass, rol, hotel_base_id, hora_entrada, hora_salida, estatus, permisos, minutos_tolerancia, foto_perfil_url, dias_descanso, exento_asistencia, fecha_nacimiento, fecha_ingreso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    $stmt->execute([$nombre, $primer_apellido, $segundo_apellido, $email, $hash, $rol, $hotel_base_id, $hora_entrada, $hora_salida, $estatus, $permisos_json, $minutos_tolerancia, $foto_perfil_url, $dias_descanso, $exento_asistencia, $fecha_nacimiento, $fecha_ingreso]);
+    $stmt = $pdo->prepare("INSERT INTO usuarios (nombre, primer_apellido, segundo_apellido, email, $col_pass, rol, hotel_base_id, hora_entrada, hora_salida, estatus, permisos, minutos_tolerancia, foto_perfil_url, descriptor_facial, dias_descanso, exento_asistencia, fecha_nacimiento, fecha_ingreso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    $stmt->execute([$nombre, $primer_apellido, $segundo_apellido, $email, $hash, $rol, $hotel_base_id, $hora_entrada, $hora_salida, $estatus, $permisos_json, $minutos_tolerancia, $foto_perfil_url, $descriptor_facial, $dias_descanso, $exento_asistencia, $fecha_nacimiento, $fecha_ingreso]);
     echo json_encode(['success' => true, 'message' => 'Nuevo empleado creado con éxito.']);
   }
 } catch (Exception $e) {

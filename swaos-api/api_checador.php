@@ -39,11 +39,18 @@ if (empty($accion) && isset($data['accion'])) {
 
 try {
     // ============================================================================
-    // ACCIÓN A: ENVIAR ROSTROS A LA IA EN REACT
+    // ACCIÓN A: ENVIAR ROSTROS A LA IA EN REACT y el descriptor en db
     // ============================================================================
     if ($accion === 'obtener_rostros') {
-        //  traemos usuarios que tengan una foto registrada
-        $stmt = $pdo->query("SELECT id, nombre, primer_apellido, foto_perfil_url FROM usuarios WHERE foto_perfil_url IS NOT NULL AND foto_perfil_url != ''");
+        $stmt = $pdo->query("
+            SELECT id, nombre, primer_apellido, foto_perfil_url, descriptor_facial 
+            FROM usuarios 
+            WHERE estatus = 'Activo' 
+              AND (
+                (descriptor_facial IS NOT NULL AND descriptor_facial != '') 
+                OR (foto_perfil_url IS NOT NULL AND foto_perfil_url != '')
+              )
+        ");
         $rostros = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         echo json_encode([
