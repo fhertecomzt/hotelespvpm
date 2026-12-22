@@ -6,6 +6,10 @@ error_reporting(0);
 require_once 'auth.php';
 require_once 'db.php';
 header('Content-Type: application/json; charset=utf-8');
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Cache-Control: post-check=0, pre-check=0", false);
+header("Pragma: no-cache");
+
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['foto'])) {
   $habitacion_id = isset($_POST['habitacion_id']) ? intval($_POST['habitacion_id']) : 0;

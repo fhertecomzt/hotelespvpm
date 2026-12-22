@@ -7,6 +7,10 @@ require_once 'auth.php';
 require_once 'db.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Cache-Control: post-check=0, pre-check=0", false);
+header("Pragma: no-cache");
+
 
 $tarea_id = isset($_POST['tarea_id']) ? intval($_POST['tarea_id']) : 0;
 $usuario_id = isset($_POST['usuario_id']) ? intval($_POST['usuario_id']) : 0;

@@ -7,6 +7,11 @@ date_default_timezone_set('America/Mazatlan');
 
 require_once 'db.php';
 
+header('Content-Type: application/json; charset=utf-8');
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Cache-Control: post-check=0, pre-check=0", false);
+header("Pragma: no-cache");
+
 // CANDADO DE SEGURIDAD PARA CRON JOB
 require_once 'config_keys.php';
 $token_secreto = CRON_SECRET_TOKEN;
@@ -16,11 +21,6 @@ if ($token_ingresado !== $token_secreto) {
   echo json_encode(['success' => false, 'message' => 'Acceso no autorizado.']);
   exit;
 }
-
-header('Content-Type: application/json; charset=utf-8');
-header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
-header("Cache-Control: post-check=0, pre-check=0", false);
-header("Pragma: no-cache");
 
 // Leer datos enviados (soporta JSON)
 $data = json_decode(file_get_contents("php://input"), true) ?: $_POST;

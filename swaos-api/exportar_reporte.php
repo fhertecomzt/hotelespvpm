@@ -6,6 +6,10 @@ error_reporting(0);
 require_once 'auth.php';
 require_once 'db.php';
 header('Content-Type: application/json; charset=utf-8');
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Cache-Control: post-check=0, pre-check=0", false);
+header("Pragma: no-cache");
+
 
 $hotel_id = isset($_GET['hotel_id']) ? intval($_GET['hotel_id']) : 1;
 $fecha = date('Y-m-d_H-i');
