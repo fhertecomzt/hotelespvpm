@@ -73,6 +73,214 @@ export default function TablaAsistencias({
   const [paginaActual, setPaginaActual] = useState(1);
   const itemsPorPagina = 5;
 
+  // ESTADOS DEL MODAL DE HISTORIAL / AUDITORÍA
+  const [auditoriaModal, setAuditoriaModal] = useState({
+    open: false,
+    loading: false,
+    asistencia: null,
+    historial: [],
+    error: "",
+  });
+
+  // ABRIR MODAL HISTORIAL
+
+  const abrirHistorial = async (fila) => {
+    setAuditoriaModal({
+      open: true,
+      loading: true,
+      asistencia: fila,
+      historial: [],
+      error: "",
+    });
+
+    try {
+      const res = await fetch(
+        `${API_URL}/obtener_auditoria_asistencia.php?asistencia_id=${fila.id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || "No se pudo cargar el historial.");
+      }
+      setAuditoriaModal({
+        open: true,
+        loading: false,
+        asistencia: data.asistencia || fila,
+        historial: data.historial || [],
+        error: "",
+      });
+    } catch (err) {
+      setAuditoriaModal((prev) => ({
+        ...prev,
+        loading: false,
+        error: err.message,
+      }));
+    }
+  };
+
+  // Exportar historia
+
+    const escaparCSV = (valor) => {
+      const texto = valor === null || valor === undefined ? "" : String(valor);
+      return `"${texto.replace(/"/g, '""')}"`;
+    };
+
+    const exportarHistorialCSV = () => {
+      const { asistencia, historial } = auditoriaModal;
+      if (!historial || historial.length === 0) {
+        alertaToast(
+          "warning",
+          "No hay movimientos en el historial para exportar.",
+        );
+        return;
+      }
+
+      const empleado = asistencia
+        ? [
+            asistencia.nombre,
+            asistencia.primer_apellido,
+            asistencia.segundo_apellido,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : "";
+
+      const encabezados = [
+        "Asistencia ID",
+        "Empleado",
+        "Fecha",
+        "Entrada Original",
+        "Salida Original",
+        "Fecha Cambio",
+        "Accion",
+        "Campo",
+        "Valor Anterior",
+        "Valor Nuevo",
+        "Motivo",
+        "Editor",
+        "Rol Editor",
+        "IP Origen",
+      ];
+
+      const filas = historial.map((item) => [
+        asistencia?.id ?? "",
+        empleado,
+        asistencia?.fecha ?? "",
+        asistencia?.hora_entrada_original ?? "",
+        asistencia?.hora_salida_original ?? "",
+        item.editado_en ?? "",
+        item.accion ?? "",
+        item.campo ?? "",
+        item.valor_anterior ?? "",
+        item.valor_nuevo ?? "",
+        item.motivo ?? "",
+        item.editor_nombre || `ID ${item.editado_por ?? ""}`,
+        item.rol_editor ?? "",
+        item.ip_origen ?? "",
+      ]);
+
+      const csv =
+        "\uFEFF" +
+        [encabezados, ...filas]
+          .map((fila) => fila.map(escaparCSV).join(","))
+          .join("\n");
+
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const folio = asistencia?.id ?? "registro";
+      const fecha = asistencia?.fecha ?? "historial";
+
+      link.href = url;
+      link.download = `Auditoria_Asistencia_${folio}_${fecha}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    };
+
+    const imprimirHistorial = () => {
+      const { asistencia, historial } = auditoriaModal;
+      const ventana = window.open("", "_blank", "width=900,height=700");
+      if (!ventana) {
+        alertaToast("error", "Habilita las ventanas emergentes para imprimir.");
+        return;
+      }
+
+      const empleado = asistencia
+        ? [
+            asistencia.nombre,
+            asistencia.primer_apellido,
+            asistencia.segundo_apellido,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : "—";
+
+      const filasHTML = (historial || [])
+        .map(
+          (item) => `
+          <tr>
+            <td>${item.editado_en || "—"}</td>
+            <td>${item.accion || "—"} / ${item.campo || "—"}</td>
+            <td>${item.valor_anterior ?? "NULL"} → <strong>${item.valor_nuevo ?? "NULL"}</strong></td>
+            <td>${item.motivo || "—"}</td>
+            <td>${item.editor_nombre || `ID ${item.editado_por}`} (${item.rol_editor || "—"})</td>
+            <td>${item.ip_origen || "—"}</td>
+          </tr>
+        `,
+        )
+        .join("");
+
+      ventana.document.write(`
+      <!doctype html>
+      <html lang="es">
+      <head>
+        <meta charset="utf-8" />
+        <title>Historial de Asistencia #${asistencia?.id ?? ""}</title>
+        <style>
+          body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; }
+          h1 { margin: 0 0 6px; font-size: 20px; }
+          .meta { margin-bottom: 16px; font-size: 13px; color: #475569; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: top; }
+          th { background: #f1f5f9; }
+        </style>
+      </head>
+      <body>
+        <h1>Historial de Cambios — Asistencia #${asistencia?.id ?? ""}</h1>
+        <div class="meta">
+          <strong>Empleado:</strong> ${empleado} |
+          <strong>Fecha:</strong> ${asistencia?.fecha || "—"} |
+          <strong>Entrada original:</strong> ${asistencia?.hora_entrada_original || "—"} |
+          <strong>Salida original:</strong> ${asistencia?.hora_salida_original || "—"}
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha/Hora</th>
+              <th>Acción / Campo</th>
+              <th>Cambio</th>
+              <th>Motivo</th>
+              <th>Editor</th>
+              <th>IP</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filasHTML || '<tr><td colspan="6">Sin registros de auditoría.</td></tr>'}
+          </tbody>
+        </table>
+      </body>
+      </html>
+    `);
+      ventana.document.close();
+      ventana.focus();
+      ventana.print();
+    };
+
+
   // CARGA DE ASISTENCIA AUTOMATICO
   useEffect(() => {
     cargarAsistencias(true);
@@ -807,16 +1015,27 @@ export default function TablaAsistencias({
                       )}
                     </td>
 
-                    {/* MODAL EDITAR ASISTENCIAS */}
+                    {/* MODAL EDITAR ASISTENCIAS Y ABRIR HISTAORIAL */}
                     <td className="p-4">
                       <div className="flex items-center justify-end gap-2">
                         {puedeEditar && (
-                          <button
-                            onClick={() => abrirModalEdicion(a)}
-                            className="bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 whitespace-nowrap"
-                          >
-                            ✏️ Editar
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => abrirHistorial(a)}
+                              className="bg-indigo-50 dark:bg-indigo-900/30 hover:bg-indigo-100 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/40 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 whitespace-nowrap"
+                            >
+                              🕒 Historial
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => abrirModalEdicion(a)}
+                              className="bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 whitespace-nowrap"
+                            >
+                              ✏️ Editar
+                            </button>
+                          </>
                         )}
 
                         {/* ELIMINAR ASISTENCIAS */}
@@ -1082,6 +1301,135 @@ export default function TablaAsistencias({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL: HISTORIAL DE AUDITORÍA */}
+      {/* ========================================================= */}
+      {auditoriaModal.open && (
+        <div
+          onClick={() =>
+            setAuditoriaModal((prev) => ({ ...prev, open: false }))
+          }
+          className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-800 rounded-3xl p-6 w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-slate-700"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-3 mb-4">
+              <h3 className="text-xl font-black text-slate-800 dark:text-white flex items-center gap-2">
+                <span>🕒</span> Historial de Cambios
+              </h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={exportarHistorialCSV}
+                  className="bg-emerald-50 dark:bg-emerald-900/30 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40 px-3 py-1.5 rounded-lg text-xs font-bold"
+                >
+                  📥 Exportar CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={imprimirHistorial}
+                  className="bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                >
+                  🖨️ Imprimir
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAuditoriaModal((prev) => ({ ...prev, open: false }))
+                  }
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-bold text-sm px-2"
+                >
+                  ✕ Cerrar
+                </button>
+              </div>
+            </div>
+
+            {auditoriaModal.asistencia && (
+              <div className="mb-4 bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-100 dark:border-slate-700/50 text-xs flex flex-wrap gap-4">
+                <div>
+                  <span className="text-slate-400 block font-bold uppercase">
+                    Fecha
+                  </span>
+                  <span className="font-bold text-slate-800 dark:text-white">
+                    {formatearFecha(auditoriaModal.asistencia.fecha)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block font-bold uppercase">
+                    Entrada Original (
+                    {auditoriaModal.asistencia.metodo_entrada || "—"})
+                  </span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-white">
+                    {formatearHora(
+                      auditoriaModal.asistencia.hora_entrada_original,
+                    )}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block font-bold uppercase">
+                    Salida Original (
+                    {auditoriaModal.asistencia.metodo_salida || "—"})
+                  </span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-white">
+                    {formatearHora(
+                      auditoriaModal.asistencia.hora_salida_original,
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {auditoriaModal.loading ? (
+              <p className="text-center py-8 text-slate-400 font-bold">
+                Cargando historial...
+              </p>
+            ) : auditoriaModal.error ? (
+              <p className="text-center py-8 text-red-500 font-bold">
+                {auditoriaModal.error}
+              </p>
+            ) : auditoriaModal.historial.length === 0 ? (
+              <p className="text-center py-8 text-slate-400">
+                Este registro no tiene ediciones auditadas todavía.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {auditoriaModal.historial.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 text-xs"
+                  >
+                    <div className="flex flex-wrap justify-between gap-2 font-bold text-slate-700 dark:text-slate-200">
+                      <span>
+                        {item.accion} ·{" "}
+                        <span className="text-indigo-500">{item.campo}</span>
+                      </span>
+                      <span className="text-slate-400 font-mono">
+                        {item.editado_en}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 font-mono text-slate-600 dark:text-slate-300">
+                      {item.valor_anterior ?? "NULL"} →{" "}
+                      <strong className="text-emerald-600 dark:text-emerald-400">
+                        {item.valor_nuevo ?? "NULL"}
+                      </strong>
+                    </div>
+                    <div className="mt-1.5 text-slate-600 dark:text-slate-300">
+                      <strong>Motivo:</strong> {item.motivo}
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-400">
+                      Por: {item.editor_nombre || `ID ${item.editado_por}`} (
+                      {item.rol_editor || "—"}) · IP: {item.ip_origen || "—"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
